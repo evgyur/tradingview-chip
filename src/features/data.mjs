@@ -1,7 +1,8 @@
 import { ToolError } from '../core/errors.mjs';
+import { symbolIdentity } from '../core/symbol-identity.mjs';
 
 /** Read only chart data. This does not fetch any third-party data or account material. */
-export function dataPage(a) {
+export function dataPage(a, matchesSymbol = symbolIdentity) {
   const fail = (code, message, details = {}) => ({ ok: false, code, message, ...details });
   const chart = window.TradingViewApi?._activeChartWidgetWV?.value?.();
   if (!chart) return fail('CAPABILITY_UNAVAILABLE', 'The chart API is unavailable.');
@@ -17,7 +18,7 @@ export function dataPage(a) {
   const context = { layout_id: nativeId == null || nativeId === '' ? null : String(nativeId), symbol: chart.symbol(), resolved_symbol: symbolInfo?.pro_name ?? symbolInfo?.full_name ?? symbolInfo?.name ?? null, timeframe: chart.resolution(), session: typeof main?.sessionId === 'function' ? unwrap(main.sessionId()) : null, observed_at: new Date().toISOString() };
   try {
     if (a.op === 'ohlcv' || a.op === 'last_bar') {
-      if (context.resolved_symbol !== null && context.resolved_symbol !== context.symbol) return fail('CHART_NOT_READY', 'The chart label and resolved instrument differ; loaded bars cannot yet be attributed to the requested symbol.', context);
+      if (!matchesSymbol(context.symbol, symbolInfo)) return fail('CHART_NOT_READY', 'The chart label and resolved instrument differ; loaded bars cannot yet be attributed to the requested symbol.', context);
       const bars = main?.bars?.();
       if (!bars || !['firstIndex','lastIndex','valueAt','size'].every(k => typeof bars[k] === 'function')) return fail('CAPABILITY_UNAVAILABLE', 'Loaded bar series cannot be read on this TradingView build.');
       const first = bars.firstIndex(), last = bars.lastIndex(), size = bars.size();
@@ -31,7 +32,7 @@ export function dataPage(a) {
         const v = bars.valueAt(index);
         if (v) out.push({ index, time: v[0], open: v[1], high: v[2], low: v[3], close: v[4], volume: v[5] ?? null });
       }
-      const result = { ok: true, ...context, source: 'loaded_chart_bars', time_unit: 'unix_seconds', total_available: size, first_index: first, last_index: last, offset, returned: out.length, next_offset: offset + limit < size ? offset + limit : null, order: descending ? 'desc' : 'asc', bars: out, includes_only_loaded_history: true };
+      const result = { ok: true, ...context, source: 'loaded_chart_bars', symbol_binding_verified: true, time_unit: 'unix_seconds', total_available: size, first_index: first, last_index: last, offset, returned: out.length, next_offset: offset + limit < size ? offset + limit : null, order: descending ? 'desc' : 'asc', bars: out, includes_only_loaded_history: true };
       if (a.op === 'last_bar') result.note = 'Latest loaded candle values; this is not a bid/ask quote or guaranteed real-time tick.';
       return result;
     }

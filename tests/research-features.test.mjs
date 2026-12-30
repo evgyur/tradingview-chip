@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { symbolIdentity } from '../src/core/symbol-identity.mjs';
 import { assertFixedFunction } from '../src/core/security.mjs';
 import chartTools, { chartPage } from '../src/features/chart.mjs';
 import dataTools, { dataPage } from '../src/features/data.mjs';
@@ -17,7 +18,7 @@ function fixture(overrides = {}) {
   const main={bars:()=>bars,symbolInfo:()=>({ticker:'AAPL',pro_name:state.symbol})};
   const model={mainSeries:()=>main,dataSources:()=>[source]};
   const chart={symbol:()=>state.symbol,resolution:()=>state.timeframe,chartType:()=>state.type,getAllStudies:()=>state.studies,getStudyById:id=>id==='strat-1'?study:null,setSymbol:async value=>{state.symbol=value;},setResolution:async value=>{state.timeframe=value;},setChartType:async value=>{state.type=value;},getVisibleRange:()=>state.range,setVisibleRange:async value=>{state.range=value;},createStudy:async name=>{await Promise.resolve();state.studies.push({id:'new-study',name});return 'new-study';},removeEntity:async id=>{state.studies=state.studies.filter(s=>s.id!==id);},_chartWidget:{model:()=>({model:()=>model,mainSeries:()=>main})}};
-  const context=vm.createContext({window:{TradingViewApi:{_activeChartWidgetWV:{value:()=>chart},_chartWidgetCollection:{metaInfo:{uid:{value:()=> 'layout-A'}}}}},location:{pathname:'/chart/layout-A/'},setTimeout,clearTimeout,URLSearchParams,URL,Date,...overrides});
+  const context=vm.createContext({symbolIdentity,window:{TradingViewApi:{_activeChartWidgetWV:{value:()=>chart},_chartWidgetCollection:{metaInfo:{uid:{value:()=> 'layout-A'}}}}},location:{pathname:'/chart/layout-A/'},setTimeout,clearTimeout,URLSearchParams,URL,Date,...overrides});
   const run=(fn,args)=>{context.args=args;return vm.runInContext(`(${fn.toString()})(args)`,context);};
   return {state,study,source,chart,bars,context,run};
 }

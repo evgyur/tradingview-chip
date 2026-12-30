@@ -37,7 +37,7 @@ async function fixture(t, { barCount = 10003 } = {}) {
   };
   const source = { id: () => 'strategy-1', metaInfo: () => ({ id: 'StrategyScript$USER;fixture', description: 'Fixture' }), reportData: () => state.report, isLoading: () => false, dataWindowView: () => ({ items: () => [] }) };
   const bars = { firstIndex: () => 0, lastIndex: () => barCount - 1, size: () => barCount, valueAt: i => [1000 + i * 60, 0, 3, -1, 2, 0] };
-  const main = { bars: () => bars, symbolInfo: () => ({ pro_name: state.resolvedSymbol, subsessions: [{ id: 'regular', description: 'Regular' }, { id: 'extended', description: 'Extended' }] }), symbol: () => state.symbol, interval: () => state.timeframe, sessionId: () => state.session };
+  const main = { bars: () => bars, symbolInfo: () => ({ pro_name: state.resolvedSymbol, full_name: state.fullName, subsessions: [{ id: 'regular', description: 'Regular' }, { id: 'extended', description: 'Extended' }] }), symbol: () => state.symbol, interval: () => state.timeframe, sessionId: () => state.session };
   const model = { mainSeries: () => main, dataSources: () => [source] };
   const element = () => ({ isConnected: true, getBoundingClientRect: () => ({ width: 800, height: 400 }), contains(other) { return this === other; }, getAttribute: () => null });
   const widget = { model: () => ({ model: () => model, mainSeries: () => main, changeSessionId: async id => { state.writes.push('session');state.session = id; }, timeScale: () => ({ zoomToBarsRange: async (from, to) => { state.barRange = { from, to }; } }) }), _mainDiv: element() };
@@ -164,6 +164,41 @@ test('a changed chart label cannot make chart readiness accept unresolved instru
   await assert.rejects(f.execute('data_get_ohlcv', { limit: 10 }), e => e.code === 'CHART_NOT_READY');
   f.state.resolvedSymbol = 'BINANCE:BTCUSDT';
   assert.equal((await f.execute('chart_wait_ready', { symbol: 'BINANCE:BTCUSDT', timeout_ms: 100 })).chart_ready, true);
+});
+
+test('native delayed identity works through real CDP serialization and keeps stale data blocked', async t => {
+  const f = await fixture(t);
+  f.state.symbol = f.state.fullName = 'CME_MINI_DL:NQH2027';
+  f.state.resolvedSymbol = 'CME_MINI:NQH2027';
+  const ready = await f.execute('chart_wait_ready', {symbol:'CME_MINI:NQH2027', timeout_ms:100});
+  assert.equal(ready.chart_ready, true);
+  assert.equal(ready.symbol_binding_verified, true);
+  const data = await f.execute('data_get_ohlcv', {limit:3});
+  assert.equal(data.returned, 3);
+  assert.equal(data.symbol, f.state.symbol);
+  assert.equal(data.resolved_symbol, f.state.resolvedSymbol);
+  assert.equal(data.symbol_binding_verified, true);
+  assert.equal((await f.execute('quote_get')).symbol_binding_verified, true);
+  const exported = await f.execute('data_export_ohlcv', {format:'json', max_bars:20000});
+  assert.equal(JSON.parse(await readFile(exported.file.path, 'utf8')).bars.length, 10003);
+  f.state.resolvedSymbol = 'CME_MINI:NQM2027';
+  await assert.rejects(f.execute('data_get_ohlcv', {limit:3}), e => e.code === 'CHART_NOT_READY');
+  await assert.rejects(f.execute('quote_get'), e => e.code === 'MARKET_DATA_NOT_READY');
+  await assert.rejects(f.execute('chart_wait_ready', {timeout_ms:100}), e => e.code === 'CHART_NOT_READY');
+  f.state.resolvedSymbol = 'CME_MINI:NQH2027';
+  delete f.state.fullName;
+  await assert.rejects(f.execute('data_get_last_bar'), e => e.code === 'CHART_NOT_READY');
+});
+
+test('canonical symbol mutation verifies a metadata-backed delayed label', async t => {
+  const f = await fixture(t);
+  f.chart.setSymbol = async value => {
+    f.state.symbol = f.state.fullName = 'CME_MINI_DL:NQH2027';
+    f.state.resolvedSymbol = value;
+  };
+  const result = await f.execute('chart_set_symbol', {symbol:'CME_MINI:NQH2027'});
+  assert.equal(result.verified, true);
+  assert.equal(result.observed.symbol, 'CME_MINI_DL:NQH2027');
 });
 
 test('complete OHLCV export crosses browser page boundaries and preserves zero-valued market data', async t => {

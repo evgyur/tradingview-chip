@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { symbolIdentity } from '../src/core/symbol-identity.mjs';
 import { PublicMarketClient, preparePublicScan, HOTLIST_PRESETS } from '../src/core/public-market.mjs';
 import marketTools, { nativeMarketPage, getPublicQuotes } from '../src/features/market.mjs';
 import { assertFixedFunction } from '../src/core/security.mjs';
@@ -216,7 +217,7 @@ function nativeFixture(options = {}) {
   const main={symbolInfo:()=>({pro_name:state.resolvedSymbol??state.symbol}),bars:()=>({lastIndex:()=>0,valueAt:()=>state.bar})};
   const chart={symbol:()=>state.symbol,resolution:()=>state.timeframe,symbolExt:()=>({description:'Fixture instrument'}),_chartWidget:{model:()=>({mainSeries:()=>main})}};
   const root={_activeChartWidgetWV:{value:()=>chart},_chartWidgetCollection:{metaInfo:{uid:{value:()=>state.layout}}}};
-  const realm=vm.createContext({window:{TradingViewApi:root},Date,document:{querySelectorAll:selector=>state.panels?.[selector]??[]},getComputedStyle:()=>({display:'block',visibility:'visible'})});
+  const realm=vm.createContext({symbolIdentity,window:{TradingViewApi:root},Date,document:{querySelectorAll:selector=>state.panels?.[selector]??[]},getComputedStyle:()=>({display:'block',visibility:'visible'})});
   const ctx={callPage:async(fn,args)=>{assertFixedFunction(fn);realm.args=plain(args);return plain(await vm.runInContext(`(${fn.toString()})(args)`,realm));},callTool:async()=>({ok:true,layout_id:state.layout,symbol:state.symbol,timeframe:state.timeframe,studies:[],coverage:'complete'})};
   const run=async(name,args={})=>{const tool=marketTools.find(item=>item.name===name);validate(tool.inputSchema,args);return tool.handler(args,ctx);};
   return{state,chart,main,ctx,run};

@@ -1,9 +1,10 @@
 import { ToolError } from '../core/errors.mjs';
+import { symbolIdentity } from '../core/symbol-identity.mjs';
 
 /** Browser-only chart adapter. Fixed code is sent to the selected TradingView tab.
  * Upstream interface references are recorded in SOURCES.md; no upstream code executes.
  */
-export async function chartPage(a) {
+export async function chartPage(a, matchesSymbol = symbolIdentity) {
   const fail = (code, message, details = {}) => ({ ok: false, code, message, ...details });
   const root = window.TradingViewApi;
   const chart = root?._activeChartWidgetWV?.value?.();
@@ -18,7 +19,7 @@ export async function chartPage(a) {
   };
   const read = () => ({
     layout_id: nativeLayoutId(),
-    symbol: chart.symbol(), resolved_symbol: resolvedSymbol(), timeframe: chart.resolution(), chart_type: chart.chartType(), session: typeof mainSeries()?.sessionId === 'function' ? unwrap(mainSeries().sessionId()) : null,
+    symbol: chart.symbol(), resolved_symbol: resolvedSymbol(), symbol_binding_verified: matchesSymbol(chart.symbol(), mainSeries()?.symbolInfo?.()), timeframe: chart.resolution(), chart_type: chart.chartType(), session: typeof mainSeries()?.sessionId === 'function' ? unwrap(mainSeries().sessionId()) : null,
     studies: chart.getAllStudies().map(s => ({ entity_id: typeof s.id === 'string' ? s.id : null, name: s.name ?? s.title ?? null, addressable: typeof s.id === 'string' && s.id.length > 0 }))
   });
   const model = () => chart._chartWidget?.model?.();
@@ -59,7 +60,7 @@ export async function chartPage(a) {
       const before = read();
       if (current() === a.session) return { ok: true, verified: true, already_selected: true, observed: before, available_sessions: available };
       await model().changeSessionId(a.session, 'session_selector');
-      return afterMutation(() => current() === a.session && resolvedSymbol() === before.symbol, { before, requested: { session: a.session }, available_sessions: available, note: 'Trading-session selection is verified; use a pre-change strategy_capture and strategy_wait for recalculated report evidence.' });
+      return afterMutation(() => current() === a.session && matchesSymbol(chart.symbol(), mainSeries()?.symbolInfo?.(), before.symbol), { before, requested: { session: a.session }, available_sessions: available, note: 'Trading-session selection is verified; use a pre-change strategy_capture and strategy_wait for recalculated report evidence.' });
     }
     if (a.op === 'zoom_status' || a.op === 'zoom') {
       if (!requireMethod(chart, 'getVisibleBarsRange') || !requireMethod(chart, 'getVisibleRange')) return fail('CAPABILITY_UNAVAILABLE', 'Native visible bar-range inspection is unavailable.');
@@ -93,7 +94,8 @@ export async function chartPage(a) {
     if (a.op === 'symbol_info') {
       if (!requireMethod(chart, 'symbolExt')) return fail('CAPABILITY_UNAVAILABLE', 'symbolExt is unavailable.');
       const info = chart.symbolExt();
-      return { ok: true, ...read(), info: { symbol: info.symbol, full_name: info.full_name, exchange: info.exchange, description: info.description, type: info.type, pro_name: info.pro_name, typespecs: info.typespecs } };
+      const native = mainSeries()?.symbolInfo?.();
+      return { ok: true, ...read(), native_identity: { full_name: native?.full_name ?? null, pro_name: native?.pro_name ?? null }, info: { symbol: info.symbol, full_name: info.full_name, exchange: info.exchange, description: info.description, type: info.type, pro_name: info.pro_name, typespecs: info.typespecs } };
     }
     if (a.op === 'symbol_search') {
       if (!requireMethod(root, 'searchSymbols')) return fail('CAPABILITY_UNAVAILABLE', 'Native symbol search is unavailable.');
@@ -106,7 +108,7 @@ export async function chartPage(a) {
       if (!requireMethod(chart, 'setSymbol')) return fail('CAPABILITY_UNAVAILABLE', 'setSymbol is unavailable.');
       const before = read();
       await chart.setSymbol(a.symbol, {});
-      return afterMutation(() => chart.symbol() === a.symbol && resolvedSymbol() === a.symbol, { before, requested: { symbol: a.symbol } });
+      return afterMutation(() => matchesSymbol(chart.symbol(), mainSeries()?.symbolInfo?.(), a.symbol), { before, requested: { symbol: a.symbol } });
     }
     if (a.op === 'set_timeframe') {
       const replay = root._replayApi;
@@ -142,7 +144,7 @@ export async function chartPage(a) {
     }
     if (a.op === 'wait_ready') {
       const ready = await wait(() => {
-        if (a.symbol && (chart.symbol() !== a.symbol || resolvedSymbol() !== a.symbol)) return false;
+        if (!matchesSymbol(chart.symbol(), mainSeries()?.symbolInfo?.(), a.symbol ?? chart.symbol())) return false;
         if (a.timeframe && chart.resolution() !== a.timeframe) return false;
         const main = inner()?.mainSeries?.() ?? model()?.mainSeries?.();
         const bars = main?.bars?.();

@@ -1,6 +1,7 @@
 import { ToolError, checkAbort } from './errors.mjs';
 import { assertCdpEndpoint, assertDebuggerUrl, assertTradingViewUrl, assertFixedFunction, publicChartUrl, TV_REQUEST_HOSTS, TV_HOSTS } from './security.mjs';
 import { assertDesktopVersion } from './launcher.mjs';
+import { symbolIdentity } from './symbol-identity.mjs';
 
 const ALLOWED_CDP = new Set([
   'Runtime.evaluate','Runtime.enable','Page.enable','Page.navigate','Page.captureScreenshot',
@@ -123,7 +124,7 @@ export class BrowserManager {
         if(options.credentials!==undefined&&!['omit','same-origin','include'].includes(options.credentials))throw new Error('INVALID_CREDENTIAL_MODE');
         return __nativeFetch(__url.href,{...options,headers:__headers,redirect:'error',credentials:options.credentials||'include'});
       };
-      return await (${source})(${serialized});
+      return await (${source})(${serialized}, (${assertFixedFunction(symbolIdentity)}));
     })()`;
     this.stats.page_calls++;
     const socket=await this.socket(targetId);

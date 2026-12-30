@@ -1,4 +1,5 @@
 import { O } from '../core/schema.mjs';
+import { symbolIdentity } from '../core/symbol-identity.mjs';
 import { ToolError } from '../core/errors.mjs';
 import { PublicMarketClient, SCANNER_MARKETS, SCANNER_COLUMNS, HOTLIST_PRESETS, TA_TIMEFRAMES } from '../core/public-market.mjs';
 
@@ -10,7 +11,7 @@ const numberOrNull = v => typeof v === 'number' && Number.isFinite(v) ? v : null
 
 /** Fixed native read for loaded chart quotes and an already visible depth
  * panel. No panel is opened and no broker/trading method is called. */
-export function nativeMarketPage(a) {
+export function nativeMarketPage(a, matchesSymbol = symbolIdentity) {
   const fail = (code, message, details = {}) => ({ ok: false, code, message, ...details });
   const api = window.TradingViewApi, chart = api?._activeChartWidgetWV?.value?.() ?? api?.activeChart?.();
   if (!chart || typeof chart.symbol !== 'function' || typeof chart.resolution !== 'function') return fail('CAPABILITY_UNAVAILABLE', 'Native chart market data is unavailable.');
@@ -26,13 +27,13 @@ export function nativeMarketPage(a) {
     const main = model?.mainSeries?.() ?? model?.model?.()?.mainSeries?.();
     const info = main?.symbolInfo?.();
     const resolvedSymbol = info?.pro_name ?? info?.full_name ?? null;
-    if (resolvedSymbol && resolvedSymbol !== symbol) return fail('MARKET_DATA_NOT_READY', 'The loaded bar series still belongs to a different symbol.');
+    if (!matchesSymbol(symbol, info)) return fail('MARKET_DATA_NOT_READY', 'The loaded bar series still belongs to a different symbol.');
     const bars = main?.bars?.();
     if (!bars || typeof bars.lastIndex !== 'function' || typeof bars.valueAt !== 'function') return fail('CAPABILITY_UNAVAILABLE', 'The loaded-bar API is unavailable.');
     const lastIndex = bars.lastIndex(), value = bars.valueAt(lastIndex);
     if (!Array.isArray(value) || value.length < 5 || numeric(value[0]) === null || numeric(value[4]) === null) return fail('MARKET_DATA_NOT_READY', 'No valid last loaded bar is available.');
     const ext = typeof chart.symbolExt === 'function' ? chart.symbolExt() : {};
-    return { ok: true, layout_id: layoutId, symbol, resolved_symbol: resolvedSymbol, symbol_binding_verified: resolvedSymbol === symbol, timeframe, time: value[0], time_unit: 'TradingView native bar timestamp; normally Unix seconds',
+    return { ok: true, layout_id: layoutId, symbol, resolved_symbol: resolvedSymbol, symbol_binding_verified: matchesSymbol(symbol, info), timeframe, time: value[0], time_unit: 'TradingView native bar timestamp; normally Unix seconds',
       open: numeric(value[1]), high: numeric(value[2]), low: numeric(value[3]), close: numeric(value[4]), last: numeric(value[4]), volume: numeric(value[5]),
       description: typeof ext.description === 'string' ? ext.description.slice(0,500) : null,
       source: 'loaded_chart_last_bar', quote_kind: 'latest loaded candle close; not a bid/ask or tick subscription',
